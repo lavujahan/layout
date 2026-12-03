@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
-<title>Ganapathipalayam DTCP Layout – 3D Site Map</title>
+<title>DTCP Layout – 3D Site Map</title>
 <style>
 :root{--ink:#1d2430;--mut:#5b6575;--card:rgba(255,255,255,.96);--line:#e3e6ea;--acc:#1f6f5c;--acc2:#e7f3ef;
  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--peek:92px;--topH:58px}
@@ -143,7 +143,7 @@ body.compact .lbl.nb,body.compact .lbl.ca,body.compact .lbl.road{display:none}
 <div id="loading">Loading 3D layout…</div>
 
 <header id="top" class="glass">
- <div class="ttl"><b>Ganapathipalayam Layout</b><span>DTCP Erode Approval No. 555/2026</span></div>
+ <div class="ttl"><b>Gp Layout</b><span>DTCP Erode Approval No. 555/2026</span></div>
  <button class="ib" id="findBtn" aria-label="Find plot"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
  <button class="ib" id="layersBtn" aria-label="Map options"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
  <button class="ib on" id="infoBtn" aria-label="Show details"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
@@ -189,7 +189,7 @@ body.compact .lbl.nb,body.compact .lbl.ca,body.compact .lbl.road{display:none}
  <div class="tabbody" id="t1">
   <h3>Site</h3>
   <table>
-   <tr><td>Village</td><td>Ganapathipalayam</td></tr>
+   <tr><td>Village</td><td>Gp</td></tr>
    <tr><td>Union / Taluk</td><td>Modakurichi / Modakurichi</td></tr>
    <tr><td>District</td><td>Erode, Tamil Nadu</td></tr>
    <tr><td>Survey Nos.</td><td>328/6, 390/3A</td></tr>
@@ -224,7 +224,7 @@ body.compact .lbl.nb,body.compact .lbl.ca,body.compact .lbl.road{display:none}
   <div class="note">Plot areas in this 3D model are computed from the drawing (scale 1:400) and are approximate. Always use the approved plan and sale deed for exact measurements.</div>
  </div>
  <div class="tabbody" id="t2" style="display:none">
-  <h3>Ganapathipalayam</h3>
+  <h3>Gp</h3>
   <ul>
    <li>Village in Modakurichi block, Erode district.</li>
    <li>About 17 km south of Erode and about 8 km from Modakurichi.</li>
@@ -641,8 +641,8 @@ function showCA(k){deselect();const I=CA_INFO[k];document.getElementById('cTitle
 /* ---------- plots ---------- */
 const STATUS_COL={available:0x6dbf73,booked:0xf2c14e,sold:0xe0605a};
 const FACE_COL={North:0x4e79a7,South:0xf28e2b,East:0x59a14f,West:0xb07aa1};
-let status={};try{status=JSON.parse(localStorage.getItem('ganapathipalayam555_status')||'{}')}catch(e){}
-const saveStatus=()=>{try{localStorage.setItem('ganapathipalayam555_status',JSON.stringify(status))}catch(e){}};
+let status={};try{status=JSON.parse(localStorage.getItem('Gp555_status')||'{}')}catch(e){}
+const saveStatus=()=>{try{localStorage.setItem('Gp555_status',JSON.stringify(status))}catch(e){}};
 const plotMeshes=[],plotLabels={},houses=new THREE.Group();site.add(houses);houses.visible=false;
 const sqft=a=>a*10.7639, cents=a=>a*10.7639/435.6;
 function facingInfo(p){const f=[];p.facing.forEach((d,i)=>{if(p.front[i]>=3&&!f.includes(d))f.push(d)});if(p.n===1||p.n===37)f.push('West (Main Rd)');return f}
@@ -687,7 +687,7 @@ function select(n,fly){const m=plotMeshes.find(m=>m.userData.n===n);if(!m)return
  document.getElementById('cTitle').textContent='Plot No. '+n;
  document.getElementById('cSub').textContent=(f.length>1?'Corner plot · ':'')+'DTCP Layout 555/2026';
  document.getElementById('cTab').innerHTML=`<tr><td>Area (approx.)</td><td>${p.area.toFixed(1)} m²</td></tr><tr><td></td><td>${Math.round(sqft(p.area)).toLocaleString('en-IN')} sq.ft · ${cents(p.area).toFixed(2)} cents</td></tr><tr><td>Facing</td><td>${f.join(', ')}</td></tr><tr><td>Main frontage</td><td>≈ ${p.front[0].toFixed(1)} m</td></tr><tr><td>Abutting road</td><td>${roadFor(p)}</td></tr>`;
- const msg=`Hi, I'm interested in Plot No. ${n} (approx. ${Math.round(sqft(p.area)).toLocaleString('en-IN')} sq.ft, ${f[0]||''} facing) in the DTCP approved layout No. 555/2026 at Ganapathipalayam, Erode. Please share the price and details.`;
+ const msg=`Hi, I'm interested in Plot No. ${n} (approx. ${Math.round(sqft(p.area)).toLocaleString('en-IN')} sq.ft, ${f[0]||''} facing) in the DTCP approved layout No. 555/2026 at Gp, Erode. Please share the price and details.`;
  document.getElementById('cSt').href='https://wa.me/919994312900?text='+encodeURIComponent(msg);document.getElementById('cSt').style.display='';document.querySelector('#card .note').style.display='';openCard();
  if(fly){const t=V(p.c[0],0,p.c[1]);flyTo(fit(V(p.c[0]+22,30,p.c[1]+30),t),t,1.4)}}
 function roadFor(p){const names=[];const P=p.poly;const others=DATA.plots.filter(o=>o.n!==p.n);
