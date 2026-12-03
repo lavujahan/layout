@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/", "destination": "/layoutv2.html" }]
+}
