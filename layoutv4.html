@@ -212,12 +212,9 @@ body.sheet-up #mapbar,body.card-open #mapbar{opacity:0;pointer-events:none}
 /* the same bottom menu in the 3D model view (above its colour legend) */
 body:not(.map-mode) #mapbar{display:flex;bottom:calc(var(--peek) + var(--sab) + 40px)}
 body:not(.map-mode) #cams{display:none}
-#mbMore{display:none}body:not(.map-mode) #mbMore{display:inline-block}body:not(.map-mode) #mbType{display:none}
-body.map-mode.no-pano #mbPano{display:none}
-#moreMenu{position:fixed;z-index:30;display:none;flex-direction:column;min-width:190px;padding:6px;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(20,30,50,.28)}
-#moreMenu.open{display:flex}
-#moreMenu button{border:0;background:none;text-align:left;padding:10px 12px;border-radius:9px;font-size:14px;font-weight:600;cursor:pointer;color:#1d2430}
-#moreMenu button:hover,#moreMenu button.on{background:#eef5f2;color:#1f6f5c}
+body:not(.map-mode) #mbType{display:none}
+#mapbar button.act{background:#1f6f5c;color:#fff;border-color:transparent}
+body.map-mode body.map-mode.no-3d #mbRot{display:none}
 body.sheet-up #mapbar *,body.card-open #mapbar *{pointer-events:none}
 #svPanel{position:absolute;left:0;right:0;bottom:0;top:calc(var(--topH) + var(--sat));z-index:16;display:none;flex-direction:column;background:#fff;box-shadow:0 -6px 30px rgba(20,30,50,.25)}
 #svPanel.open{display:flex}
@@ -250,7 +247,7 @@ body.map-mode #calib.on{display:block}
  #mapbar{left:404px;right:12px;bottom:14px}
  body.side-hidden #mapbar{left:12px}
  body:not(.map-mode) #mapbar{bottom:48px}
- body.card-open #mapbar{opacity:1;pointer-events:none}body.card-open #mapbar button{pointer-events:auto}
+  body.card-open #mapbar{opacity:1;pointer-events:none}body.card-open #mapbar button{pointer-events:auto}
  #svPanel{left:auto;right:12px;top:12px;bottom:auto;width:min(600px,calc(100vw - 424px));height:min(440px,54vh);border-radius:16px;overflow:hidden;border:1px solid var(--line)}
  body.side-hidden #svPanel{width:min(600px,calc(100vw - 24px))}
  #calib{top:12px;right:12px}
@@ -287,7 +284,6 @@ body.map-mode #calib.on{display:block}
  <div class="chips" id="cams">
   <button data-v="aerial" class="on">Aerial 3D</button>
   <button data-v="top">Top plan</button>
-  <button data-v="street">Street view</button>
   <button data-v="entrance">Entrance</button>
   <button data-v="common">Common use</button>
   <button data-v="east">From east</button>
@@ -299,20 +295,12 @@ body.map-mode #calib.on{display:block}
 
 <div id="gmap"><div id="gmapMsg"></div></div>
 <div id="mapbar">
- <button id="mbSV" class="pri" type="button">🚶 Street View<span class="lg"> (entrance)</span></button>
- <button id="mbFit" type="button">Fit<span class="lg"> layout</span></button>
- <button id="mbTop" type="button">Top<span class="lg"> view</span></button>
- <button id="mbPano" type="button">🔄 360°<span class="lg"> view</span></button>
- <button id="mbType" type="button">Show place names</button>
- <button id="mbMore" type="button" aria-haspopup="true" aria-expanded="false">More<span class="lg"> views</span> ▾</button>
- <button id="mb3D" type="button">3D model<span class="lg"> view</span></button>
-</div>
-<div id="moreMenu" role="menu">
- <button data-v="street" type="button">🚶 Walk the main road</button>
- <button data-v="entrance" type="button">Entrance</button>
- <button data-v="common" type="button">Common use</button>
- <button data-v="east" type="button">From east</button>
- <button data-v="wide" type="button">Neighbourhood</button>
+ <button id="mbMap" type="button">🛰 Map</button>
+ <button id="mbFit" type="button">Fit</button>
+ <button id="mbTop" type="button">Top</button>
+ <button id="mb3D" type="button">3D<span class="lg"> View</span></button>
+ <button id="mbRot" type="button" title="Turn the view 45°">⟳ Rotate</button>
+ <button id="mbType" type="button">Show names</button>
 </div>
 <section id="svPanel" aria-label="Street View">
  <div class="svh"><b>Street View</b><span id="svInfo"></span><a id="svOpen" href="#" target="_blank" rel="noopener" hidden>Open in Google Maps ↗</a><button class="x" id="svX" type="button" aria-label="Close Street View">×</button></div>
@@ -4399,7 +4387,7 @@ async function build3D(el){
   let items=[],polys={},sel=null,pin=null;
   const add=x=>{map.appendChild(x);items.push(x);return x};
   const A=(x,z,h)=>({...geo.ll(x,z),altitude:h});
-  let panoT=null,panoOn=!1;
+  let panoT=null,panoOn=!1,rotH=0,rotT=0;
   const panoStop=()=>{clearTimeout(panoT);if(panoOn){panoOn=!1;try{map.stopCameraAnimation()}catch{}}panoBtn(!1)};
   const cam=(c,range,tilt,heading)=>{panoStop();map.flyCameraTo({endCamera:{center:{...c,altitude:LM.groundAltitudeM},range,tilt,heading},durationMillis:1300})};
   // touching the map stops the 360° tour
@@ -4446,6 +4434,9 @@ async function build3D(el){
       cam(geo.ll(CEN[0],CEN[1]),r,62,h);panoOn=!0;panoBtn(!0);
       panoT=setTimeout(()=>{panoOn&&map.flyCameraAround({camera:{center:c,range:r,tilt:62,heading:h},durationMillis:60000,repeatCount:50})},1450)},
     stopPano(){panoStop()},
+    // quick repeated taps add up: start from the previous target while a turn is still running
+    rotate(d){panoStop();const now=Date.now(),h0=now-rotT<650?rotH:(map.heading||0);rotH=(h0+d+360)%360;rotT=now;
+      map.flyCameraTo({endCamera:{center:map.center,range:map.range,tilt:map.tilt,heading:rotH},durationMillis:550})},
     goTo(lat,lng){cam({lat,lng},800,0,0)},
     setType(t){map.mode=t},
     pin(lat,lng){pin&&pin.remove();pin=new Marker3DElement({position:{lat,lng,altitude:2},altitudeMode:"RELATIVE_TO_GROUND"});map.appendChild(pin)}
@@ -4514,7 +4505,7 @@ async function ensureMap(){
       await loadGoogle();const el=Kt("gmap");
       try{if(String(LM.renderer).toLowerCase()==="2d")throw new Error("2D requested");GM=await build3D(el)}
       catch(e){console.warn("[v4] Using the 2D satellite map:",e&&e.message);el.querySelectorAll("gmp-map-3d").forEach(n=>n.remove());GM=await build2D(el)}
-      Hn.classList.toggle("no-pano",!GM.pano); // the 2D fallback map cannot orbit
+      Hn.classList.toggle("no-3d",!GM.pano); // the 2D fallback map cannot orbit or rotate
       GM.draw();an&&(GM.select(an.userData.n),GM.jumpPlot(an.userData.n));authFailed||gmMsg(null);
       CAL&&calUI();
     }catch(e){gBuilding=null;gmMsg(`<h3>Could not load Google Maps</h3>${esc(e&&e.message||e)}`)}
@@ -4603,26 +4594,22 @@ if(CAL){pe.boundary.forEach((p,i)=>De.add(_n(LET[i],"dir",Et(p[0],3,p[1]))));xn(
 /* one bottom menu for both views: in the 3D model view it drives the 3D cameras */
 function camBtn(v){return document.querySelector(`#cams button[data-v="${v}"]`)}
 const camGo=v=>{const b=camBtn(v);b&&b.click()};
-Kt("mb3D").onclick=()=>setMap(!mapOn);
+Kt("mbMap").onclick=()=>mapOn||setMap(!0);
+Kt("mb3D").onclick=()=>mapOn&&setMap(!1);
 Kt("mbFit").onclick=()=>mapOn?GM&&GM.home():camGo("aerial");
 Kt("mbTop").onclick=()=>mapOn?GM&&GM.top():camGo("top");
-Kt("mbPano").onclick=()=>mapOn?GM&&GM.pano&&GM.pano():camGo("spin");
-function barSync(){const b=Kt("mb3D");b.innerHTML=mapOn?'3D model<span class="lg"> view</span>':'🛰 Map<span class="lg"> view</span>';
-  b.style.display=mapOn||mapReady?"":"none";const sp=camBtn("spin");panoBtn(!mapOn&&!!sp&&sp.classList.contains("on"));moreClose()}
-{const sp=camBtn("spin");sp&&new MutationObserver(()=>{mapOn||panoBtn(sp.classList.contains("on"))}).observe(sp,{attributes:!0,attributeFilter:["class"]})}
-/* "More views" menu (3D model view only) */
-const mm=Kt("moreMenu"),mb=Kt("mbMore");
-function moreClose(){mm.classList.remove("open");mb.setAttribute("aria-expanded","false")}
-mb.onclick=e=>{e.stopPropagation();if(mm.classList.contains("open"))return moreClose();
-  mm.querySelectorAll("button").forEach(x=>{const c=camBtn(x.dataset.v);x.classList.toggle("on",!!c&&c.classList.contains("on"))});
-  mm.classList.add("open");mb.setAttribute("aria-expanded","true");const r=mb.getBoundingClientRect(),w=mm.offsetWidth;
-  mm.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+"px";mm.style.bottom=(innerHeight-r.top+8)+"px"};
-mm.querySelectorAll("button").forEach(x=>x.onclick=()=>{camGo(x.dataset.v);moreClose()});
-document.addEventListener("pointerdown",e=>{mm.classList.contains("open")&&!mm.contains(e.target)&&e.target!==mb&&moreClose()});
-function panoBtn(on){const b=Kt("mbPano");b.classList.toggle("on",on);b.innerHTML=on?"⏸ Stop<span class=\"lg\"> 360°</span>":"🔄 360°<span class=\"lg\"> view</span>"}
-Kt("mbSV").onclick=()=>openSV();
+Kt("mbRot").onclick=()=>mapOn?GM&&GM.rotate&&GM.rotate(45):rot3D(45);
+/* 3D model view: swing the camera 45° around the point it looks at (quick taps add up) */
+function rot3D(d){bn&&bn.kind==="rot"&&bn.f(1e12);Lc();
+  const tg=ye.target.clone(),v=Le.position.clone().sub(tg),A=-d*DG,t0=performance.now(),D=600;
+  bn={kind:"rot",f:o=>{const k=Math.min(1,(o-t0)/D),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2,a=A*e,c=Math.cos(a),sn=Math.sin(a);
+    Le.position.set(tg.x+v.x*c+v.z*sn,tg.y+v.y,tg.z-v.x*sn+v.z*c);ye.target.copy(tg);k>=1&&(bn=null)}};xn()}
+function barSync(){Kt("mbMap").classList.toggle("act",mapOn);Kt("mb3D").classList.toggle("act",!mapOn);
+  Kt("mbMap").style.display=mapReady?"":"none"}
+
+function panoBtn(){} // the 360° tour button was removed; the map code still calls this
 Kt("svX").onclick=closeSV;
-{let t=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";const b=Kt("mbType"),lbl=()=>b.innerHTML=(t==="HYBRID"?"Hide":"Show")+' <span class="lg">place </span>names';lbl();
+{let t=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";const b=Kt("mbType"),lbl=()=>b.innerHTML=(t==="HYBRID"?"Hide":"Show")+' names';lbl();
  b.onclick=()=>{t=t==="HYBRID"?"SATELLITE":"HYBRID";LM.mapType=t;GM&&GM.setType(t);lbl()}}
 {const c=document.createElement("button");c.id="satChip";c.textContent="🛰 Map view";c.onclick=()=>setMap(!0);const cs=Kt("cams");cs.insertBefore(c,cs.children[1]||null)}
 /* the satellite map is the main view; ?view=3d opens the 3D model view */
