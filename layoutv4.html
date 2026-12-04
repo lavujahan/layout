@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1f6f5c">
+<link rel="preconnect" href="https://maps.googleapis.com"><link rel="preconnect" href="https://maps.gstatic.com" crossorigin>
 <title>DTCP Layout – 3D Site Map (Area View)</title>
 <script>
 /* ======================= GOOGLE MAP SETTINGS (v4) =======================
@@ -41,7 +42,8 @@ window.LAYOUT_MAP = {
   approxCenter: null,      // [lat, lng] - only used by ?calibrate before any corner is set
   streetView: null,        // [lat, lng] or null
   streetViewHeading: null, // compass degrees to face, or null = face the layout
-  groundAltitudeM: 190,    // approx. ground height above sea level (Erode area ~ 180-200 m)
+  groundAltitudeM: 189.6,  // ground height at the entrance, metres above sea level (measured on Google's 3D map).
+                           // If the layout looks sunk or floating, change it: ?calibrate shows the height where you click.
   mapType: "SATELLITE"     // "SATELLITE" or "HYBRID" (satellite + place names)
 };
 </script>
@@ -4177,7 +4179,8 @@ function fitGeo(){
   const ll=(x,z)=>{const[e,nn]=toEN(x,z);return{lat:o[0]+nn/RE/DG,lng:o[1]+e/(RE*c0)/DG}};
   const brg=(dx,dz)=>((Math.atan2(ca*dx+sa*dz,sa*dx-ca*dz)/DG)+360)%360;
   const res=ks.map((k,i)=>{const[e,nn]=toEN(CL[k][0],CL[k][1]);return{k,err:Math.hypot(e-Q[i][0],nn-Q[i][1])}});
-  return{ll,res,scale,n,north:brg(0,-1),view:brg(1,0)};
+  const loc=(la,ln)=>{const[e,nn]=en(la,ln),de2=e-bx,dn=nn-by;return[ca*de2+sa*dn,sa*de2-ca*dn]};
+  return{ll,loc,res,scale,n,north:brg(0,-1),view:brg(1,0)};
 }
 let geo=fitGeo();
 const distM=(a,b)=>Math.hypot((b.lat-a.lat)*DG*RE,(b.lng-a.lng)*DG*RE*Math.cos(a.lat*DG));
@@ -4196,6 +4199,7 @@ function labelList(){
   L.push({t:"Entrance",x:ENT[0],z:ENT[1],o:{bg:"#f5c518",fg:"#222222",fs:12}});
   if(pe.extroad){const[a,b]=pe.extroad,zz=ENT[1]+45,f=(zz-a[1])/(b[1]-a[1]);L.push({t:"Main Rd (Erode – Karur)",x:a[0]+(b[0]-a[0])*f-6,z:zz,o:{bg:"#2b3038",fg:"#ffffff",fs:11,op:.85}})}
   (pe.neighbours||[]).forEach(n=>L.push({t:n.t.replace(" (adjoining layout)",""),x:n.p[0],z:n.p[1],o:{fs:10,op:.6,fg:"#3b4656"}}));
+  commonUseLabels().forEach(l=>L.push(l));
   if(CAL)pe.boundary.forEach((p,i)=>L.push({t:LET[i],x:p[0],z:p[1],o:{bg:corners[LET[i]]?"#1f6f5c":"#d23c3c",fg:"#ffffff",fs:14}}));
   return L;
 }
@@ -4225,35 +4229,161 @@ function loadGoogle(){
   return gLoad;
 }
 
+
+/* ---- tiny GLB (binary glTF 2.0, core only: Google 3D Maps accepts no extensions) writer ----
+   parts: [{mesh, matrices:[Matrix4...], colors:[Color|null...]}]  ->  ArrayBuffer
+   Three.js (x, y-up, z) minus `origin` is written as Google 3D Maps expects: X = x, Y = -z (local north), Z = y (up). Metres. */
+function lmGLB(parts,origin){
+  const groups=new Map();
+  const tmpV=new L,tmpN=new L,nm=new Jt;
+  for(const{mesh,matrices,colors}of parts){
+    const mat=mesh.material;if(!mat||Array.isArray(mat))continue;
+    let g=mesh.geometry;const pos=g.attributes.position;if(!pos)continue;
+    if(!g.attributes.normal){g=g.clone();g.computeVertexNormals()}
+    const nor=g.attributes.normal,uv=mat.map?g.attributes.uv:null,vc=mat.vertexColors?g.attributes.color:null;
+    const idx=g.index?g.index.array:null,nIdx=idx?idx.length:pos.count;
+    const key=mat.uuid+(colors&&colors[0]?"|ic":"");
+    let G=groups.get(key);
+    if(!G){G={mat,P:[],N:[],U:mat.map?[]:null,C:[],I:[],hasC:!1,n:0};groups.set(key,G)}
+    for(let k=0;k<matrices.length;k++){
+      const M=matrices[k],ic=colors?colors[k]:null;nm.getNormalMatrix(M);
+      const base=G.n;
+      for(let v=0;v<pos.count;v++){
+        tmpV.fromBufferAttribute(pos,v).applyMatrix4(M);G.P.push(tmpV.x-origin[0],-(tmpV.z-origin[2]),tmpV.y-origin[1]);
+        tmpN.fromBufferAttribute(nor,v).applyMatrix3(nm).normalize();G.N.push(tmpN.x||0,-tmpN.z||0,tmpN.y||0);
+        if(G.U){if(uv){const t=mat.map,u=uv.getX(v)*t.repeat.x+t.offset.x,w=uv.getY(v)*t.repeat.y+t.offset.y;G.U.push(u,t.flipY?1-w:w)}else G.U.push(0,0)}
+        let r=1,gg=1,b=1;if(vc){r=vc.getX(v);gg=vc.getY(v);b=vc.getZ(v)}if(ic){r*=ic.r;gg*=ic.g;b*=ic.b}
+        if(vc||ic)G.hasC=!0;G.C.push(r,gg,b);
+      }
+      for(let q=0;q<nIdx;q++)G.I.push(base+(idx?idx[q]:q));
+      G.n+=pos.count;
+    }
+  }
+  // ---- assemble glTF JSON + binary buffer ----
+  const bin=[];let blen=0;
+  const views=[],accs=[],meshesP=[],mats=[],texs=[],imgs=[],texCache=new Map();
+  const push=(typed,target)=>{const pad=(4-blen%4)%4;if(pad){bin.push(new Uint8Array(pad));blen+=pad}
+    views.push(Object.assign({buffer:0,byteOffset:blen,byteLength:typed.byteLength},target?{target}:{}));bin.push(new Uint8Array(typed.buffer,typed.byteOffset,typed.byteLength));blen+=typed.byteLength;return views.length-1};
+  const acc=(arr,type,comp,target,mm)=>{const T=comp===5126?Float32Array:Uint32Array,a=new T(arr),bv=push(a,target),n={SCALAR:1,VEC2:2,VEC3:3}[type];
+    const o={bufferView:bv,componentType:comp,count:a.length/n,type};
+    if(mm){const mn=[1/0,1/0,1/0],mx=[-1/0,-1/0,-1/0];for(let i=0;i<a.length;i+=3)for(let j=0;j<3;j++){mn[j]=Math.min(mn[j],a[i+j]);mx[j]=Math.max(mx[j],a[i+j])}o.min=mn;o.max=mx}
+    accs.push(o);return accs.length-1};
+  const texIndex=t=>{if(texCache.has(t.uuid))return texCache.get(t.uuid);
+    const im=t.image;if(!im||!im.width||!(im instanceof HTMLCanvasElement||im instanceof HTMLImageElement||(window.ImageBitmap&&im instanceof ImageBitmap)))return null;
+    let cv=im;const mxs=1024,sc=Math.min(1,mxs/Math.max(im.width,im.height));
+    if(!(im instanceof HTMLCanvasElement)||sc<1){cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(im.width*sc));cv.height=Math.max(1,Math.round(im.height*sc));cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height)}
+    const b64=cv.toDataURL("image/png").split(",")[1],raw=atob(b64),u8=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u8[i]=raw.charCodeAt(i);
+    imgs.push({bufferView:push(u8),mimeType:"image/png"});texs.push({source:imgs.length-1,sampler:0});
+    texCache.set(t.uuid,texs.length-1);return texs.length-1};
+  for(const G of groups.values()){
+    if(!G.n)continue;const m=G.mat,c=m.color||{r:1,g:1,b:1},unlit=!!m.isMeshBasicMaterial,ti=m.map?texIndex(m.map):null;
+    const lf=v=>v+(1-v)*.05,pm={baseColorFactor:unlit?[0,0,0,m.opacity??1]:[lf(c.r),lf(c.g),lf(c.b),m.opacity??1],metallicFactor:0,roughnessFactor:m.roughness??1};
+    const M={pbrMetallicRoughness:pm,doubleSided:m.side===2};
+    if(unlit){M.emissiveFactor=[c.r,c.g,c.b];ti!=null&&(M.emissiveTexture={index:ti})}else if(ti!=null)pm.baseColorTexture={index:ti};
+    if(m.alphaTest>0){M.alphaMode="MASK";M.alphaCutoff=m.alphaTest}else if(m.transparent&&((m.opacity??1)<1||m.map))M.alphaMode="BLEND";
+    mats.push(M);
+    const at={POSITION:acc(G.P,"VEC3",5126,34962,!0),NORMAL:acc(G.N,"VEC3",5126,34962)};
+    if(G.U)at.TEXCOORD_0=acc(G.U,"VEC2",5126,34962);
+    if(G.hasC)at.COLOR_0=acc(G.C,"VEC3",5126,34962);
+    meshesP.push({attributes:at,indices:acc(G.I,"SCALAR",5125,34963),material:mats.length-1});
+  }
+  const json={asset:{version:"2.0",generator:"DTCP layout v4"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:meshesP}],
+    materials:mats,accessors:accs,bufferViews:views,buffers:[{byteLength:blen}]};
+  if(texs.length){json.textures=texs;json.images=imgs;json.samplers=[{magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497}]}
+  const enc=new TextEncoder();let js=enc.encode(JSON.stringify(json));const jp=(4-js.length%4)%4;
+  const jsb=new Uint8Array(js.length+jp);jsb.set(js);jsb.fill(32,js.length);
+  const bp=(4-blen%4)%4,total=12+8+jsb.length+8+blen+bp,out=new ArrayBuffer(total),dv=new DataView(out),u8=new Uint8Array(out);
+  dv.setUint32(0,0x46546C67,!0);dv.setUint32(4,2,!0);dv.setUint32(8,total,!0);
+  dv.setUint32(12,jsb.length,!0);dv.setUint32(16,0x4E4F534A,!0);u8.set(jsb,20);
+  let o=20+jsb.length;dv.setUint32(o,blen+bp,!0);dv.setUint32(o+4,0x004E4942,!0);o+=8;
+  for(const b of bin){u8.set(b,o);o+=b.byteLength}
+  return out;
+}
+
+/* ---- the layout's own 3D model (roads, lights, arch, common use, trees...) as a GLB data URL ---- */
+let mCache={key:null,url:null};const selCache={};
+const glbURL=buf=>{const u8=new Uint8Array(buf);let b="";for(let i=0;i<u8.length;i+=32768)b+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return"data:model/gltf-binary;base64,"+btoa(b)};
+const MORG=()=>[ENT[0],0,ENT[1]]; /* model anchor: the entrance, on bare road (the site centre has tree canopy in Google's ground data) */
+const flatM=(o,y)=>{const m=o.matrixWorld.clone();m.elements[13]=y;return m};
+let edgeGeo=null;
+function plotEdges(polys,y,color,w){
+  edgeGeo=edgeGeo||new Be(1,1,1);const ms=[],q=new qe,up=new L(0,1,0);
+  polys.forEach(poly=>poly.forEach((a,k)=>{const b=poly[(k+1)%poly.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.05)return;
+    q.setFromAxisAngle(up,-Math.atan2(dz,dx));ms.push(new te().compose(new L((a[0]+b[0])/2,y,(a[1]+b[1])/2),q.clone(),new L(len+w,.05,w)))}));
+  return{mesh:new Vt(edgeGeo,new Sn({color})),matrices:ms};
+}
+function modelKey(){return[rr.visible,Ye.visible,ir.map(m=>m.material.color.getHex()).join(".")].join("|")}
+function modelURL(){
+  const key=modelKey();if(mCache.key===key)return mCache.url;
+  De.updateMatrixWorld(!0);
+  const parts=[],skip=new Set(ir),vis=o=>{for(let a=o;a&&a!==De;a=a.parent)if(!a.visible)return!1;return!0};
+  const allInst=o=>{const ms=[],cs=o.instanceColor?[]:null,m=new te,c=new Lt;for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);ms.push(o.matrixWorld.clone().multiply(m));cs&&(o.getColorAt(i,c),cs.push(c.clone()))}return{ms,cs}};
+  de.traverse(o=>{if(!o.isMesh||skip.has(o)||!vis(o))return;
+    if(o.isInstancedMesh){const{ms,cs}=allInst(o);parts.push({mesh:o,matrices:ms,colors:cs})}else parts.push({mesh:o,matrices:[o.matrixWorld]})});
+  // plots: current colours, always at their resting height (the 3D view lifts the selected one)
+  ir.forEach(o=>parts.push({mesh:new Vt(o.geometry,new Sn({color:o.material.color.getHex(),roughness:.9})),matrices:[flatM(o,.08)]}));
+  parts.push(plotEdges(pe.plots.map(p=>p.poly),.42,0xffffff,.16));
+  Ye.visible&&Ye.traverse(o=>{if(!o.isInstancedMesh||!vis(o))return;
+    const ms=[],cs=o.instanceColor?[]:null,m=new te,c=new Lt,p=new L;
+    for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld);if(!ri(p.x,p.z,pe.boundary))continue;
+      ms.push(o.matrixWorld.clone().multiply(m));cs&&(o.getColorAt(i,c),cs.push(c.clone()))}
+    ms.length&&parts.push({mesh:o,matrices:ms,colors:cs})});
+  mCache={key,url:glbURL(lmGLB(parts,MORG()))};return mCache.url;
+}
+/* the selected plot: a raised yellow slab, same anchor as the layout model */
+function selURL(n){
+  if(selCache[n])return selCache[n];const o=ir.find(q=>q.userData.n===n),p=pe.plots.find(q=>q.n===n);if(!o||!p)return null;
+  De.updateMatrixWorld(!0);
+  return selCache[n]=glbURL(lmGLB([{mesh:new Vt(o.geometry,new Sn({color:0xffd54a,roughness:.8})),matrices:[flatM(o,.3)]},plotEdges([p.poly],.64,0xff7a00,.3)],MORG()));
+}
+/* common-use labels from the 3D scene, clickable on the map */
+function commonUseLabels(){const L2=[];de.traverse(o=>{if(o.isCSS2DObject&&o.element&&o.element.classList.contains("ca"))L2.push({t:o.element.textContent,x:o.position.x,z:o.position.z,cu:/Common Use B/.test(o.element.textContent)?"B":"A",o:{bg:"#1f6f5c",fg:"#ffffff",fs:11}})});return L2}
+
 /* ---- 3D satellite map (Google 3D Maps: satellite photo draped on terrain) ---- */
 async function build3D(el){
   const lib=await google.maps.importLibrary("maps3d");
   if(!lib||!lib.Map3DElement)throw new Error("3D Maps not available");
-  const{Map3DElement,Polygon3DElement,Polygon3DInteractiveElement,Polyline3DElement,Marker3DElement,Marker3DInteractiveElement}=lib;
+  const{Map3DElement,Polygon3DElement,Polygon3DInteractiveElement,Polyline3DElement,Marker3DElement,Marker3DInteractiveElement,Model3DElement}=lib;
   const start=startLL();
   const map=new Map3DElement({center:{...start,altitude:LM.groundAltitudeM},range:geo?380:1500,tilt:geo?55:0,heading:geo?geo.view:0,mode:LM.mapType});
   el.appendChild(map);
   map.addEventListener("gmp-error",()=>gmMsg("<h3>Google 3D map error</h3>The 3D map could not start on this device. Try another browser, or set <code>renderer: \"2d\"</code> in LAYOUT_MAP."));
-  map.addEventListener("gmp-click",e=>{const p=e.position;CAL&&p&&calClick(p.lat,p.lng)});
+  map.addEventListener("gmp-click",e=>{const p=e.position;CAL&&p&&calClick(p.lat,p.lng,p.altitude)});
   let items=[],polys={},sel=null,pin=null;
   const add=x=>{map.appendChild(x);items.push(x);return x};
   const A=(x,z,h)=>({...geo.ll(x,z),altitude:h});
   const cam=(c,range,tilt,heading)=>map.flyCameraTo({endCamera:{center:{...c,altitude:LM.groundAltitudeM},range,tilt,heading},durationMillis:1300});
+  let useModel=!!Model3DElement,mdl=null,selEl=null;
+  const H0=(+LM.groundAltitudeM||0)+.6; /* model base: everything uses this one absolute height, because Google's ground under the site is uneven (tree canopy) */
+  const AB=(x,z,h)=>({...geo.ll(x,z),altitude:H0+h});
+  const ORI=()=>({position:AB(ENT[0],ENT[1],0),orientation:{heading:geo.north,tilt:0,roll:0},altitudeMode:"ABSOLUTE"});
   const G={kind:"3d",
     draw(){
-      items.forEach(x=>{try{x.remove()}catch{}});items=[];polys={};if(!geo)return;
-      pe.roads.forEach(r=>roadQuads(r).forEach(q=>add(new Polygon3DElement({path:q.map(([x,z])=>A(x,z,.3)),altitudeMode:"RELATIVE_TO_GROUND",fillColor:"#4b5058e6",strokeColor:"#4b5058",strokeWidth:1,drawsOccludedSegments:!0}))));
-      pe.plots.forEach(p=>{const pg=add(new(CAL?Polygon3DElement:Polygon3DInteractiveElement)({path:p.poly.map(([x,z])=>A(x,z,.8)),altitudeMode:"RELATIVE_TO_GROUND",extruded:!0,fillColor:plotFill(p)+"e6",strokeColor:"#ffffff",strokeWidth:1.5,drawsOccludedSegments:!0}));
-        CAL||pg.addEventListener("gmp-click",()=>Nc(p.n,!1));polys[p.n]=pg});
+      items.forEach(x=>{try{x.remove()}catch{}});items=[];polys={};mdl=null;selEl&&selEl.remove();selEl=null;if(!geo)return;
+      if(useModel)try{
+        const M=!CAL&&lib.Model3DInteractiveElement||Model3DElement;mdl=add(new M({src:modelURL(),...ORI()}));
+        CAL||mdl.addEventListener("gmp-click",e=>{const p=e&&e.position;if(!p)return;const[x,z]=geo.loc(p.lat,p.lng),h=pe.plots.find(q=>ri(x,z,q.poly));h&&Nc(h.n,!1)});
+      }catch(e){useModel=!1;mdl=null;console.warn("[v4] 3D model:",e)}
+      if(!useModel){
+        pe.roads.forEach(r=>roadQuads(r).forEach(q=>add(new Polygon3DElement({path:q.map(([x,z])=>A(x,z,.3)),altitudeMode:"RELATIVE_TO_GROUND",fillColor:"#4b5058e6",strokeColor:"#4b5058",strokeWidth:1,drawsOccludedSegments:!0}))));
+        pe.plots.forEach(p=>{const pg=add(new(CAL?Polygon3DElement:Polygon3DInteractiveElement)({path:p.poly.map(([x,z])=>A(x,z,.8)),altitudeMode:"RELATIVE_TO_GROUND",extruded:!0,fillColor:plotFill(p)+"e6",strokeColor:"#ffffff",strokeWidth:1.5,drawsOccludedSegments:!0}));
+          CAL||pg.addEventListener("gmp-click",()=>Nc(p.n,!1));polys[p.n]=pg});
+      }
       const b=pe.boundary.concat([pe.boundary[0]]);
-      add(new Polyline3DElement({path:b.map(([x,z])=>A(x,z,1.2)),altitudeMode:"RELATIVE_TO_GROUND",strokeColor:"#f5c518",strokeWidth:4,outerColor:"#3a2c00",outerWidth:.3,drawsOccludedSegments:!0}));
-      labelList().forEach(l=>{const ia=l.plot&&!CAL,m=add(new(ia?Marker3DInteractiveElement:Marker3DElement)({position:A(l.x,l.z,l.plot?3:4),altitudeMode:"RELATIVE_TO_GROUND"}));
+      add(new Polyline3DElement({path:b.map(([x,z])=>useModel?AB(x,z,.55):A(x,z,1.2)),altitudeMode:useModel?"ABSOLUTE":"RELATIVE_TO_GROUND",strokeColor:"#f5c518",strokeWidth:4,outerColor:"#3a2c00",outerWidth:.3,drawsOccludedSegments:!0}));
+      labelList().forEach(l=>{const ia=(l.plot||l.cu)&&!CAL,m=add(new(ia?Marker3DInteractiveElement:Marker3DElement)({position:useModel?AB(l.x,l.z,l.plot?6.5:l.cu?11:7.5):A(l.x,l.z,l.plot?6:l.cu?11:6.5),altitudeMode:useModel?"ABSOLUTE":"RELATIVE_TO_GROUND",extruded:!!(useModel&&l.plot),drawsWhenOccluded:!0}));
         const tp=document.createElement("template");tp.innerHTML=svgLabel(l.t,l.o).s;m.appendChild(tp);
-        ia&&m.addEventListener("gmp-click",()=>Nc(l.plot,!1))});
-      G.recolor();
+        ia&&m.addEventListener("gmp-click",()=>l.plot?Nc(l.plot,!1):H_(l.cu))});
+      G.select(sel);
     },
-    recolor(){pe.plots.forEach(p=>{const pg=polys[p.n];if(!pg)return;const s=sel===p.n;pg.fillColor=plotFill(p,s)+"e6";pg.strokeColor=s?"#ff7a00":"#ffffff";pg.strokeWidth=s?3:1.5})},
-    select(n){sel=n;G.recolor()},
+    recolor(){
+      if(useModel){if(mdl&&mCache.key!==modelKey())try{mdl.src=modelURL()}catch(e){console.warn(e)}return}
+      pe.plots.forEach(p=>{const pg=polys[p.n];if(!pg)return;const s=sel===p.n;pg.fillColor=plotFill(p,s)+"e6";pg.strokeColor=s?"#ff7a00":"#ffffff";pg.strokeWidth=s?3:1.5})},
+    select(n){sel=n;
+      if(!useModel)return G.recolor();
+      selEl&&selEl.remove();selEl=null;
+      if(n!=null&&geo){const u=selURL(n);if(u){selEl=new Model3DElement({src:u,...ORI()});map.appendChild(selEl)}}
+    },
     flyPlot(n){const p=pe.plots.find(q=>q.n===n);p&&geo&&cam(geo.ll(p.c[0],p.c[1]),110,50,map.heading||geo.view)},
     home(){geo&&cam(geo.ll(CEN[0],CEN[1]),380,55,geo.view)},
     goTo(lat,lng){cam({lat,lng},800,0,0)},
@@ -4280,9 +4410,9 @@ async function build2D(el){
       pe.plots.forEach(p=>{const pg=add(new Polygon({map,paths:P(p.poly),fillColor:plotFill(p),fillOpacity:.88,strokeColor:"#ffffff",strokeWeight:1,clickable:!CAL,zIndex:2}));
         CAL||pg.addListener("click",()=>Nc(p.n,!1));polys[p.n]=pg});
       add(new Polyline({map,path:P(pe.boundary.concat([pe.boundary[0]])),strokeColor:"#f5c518",strokeWeight:3,clickable:!1,zIndex:3}));
-      labelList().forEach(l=>{const{s,w,h}=svgLabel(l.t,l.o),m=add(new Marker({map,position:geo.ll(l.x,l.z),clickable:!!(l.plot&&!CAL),zIndex:l.plot?5:4,
+      labelList().forEach(l=>{const{s,w,h}=svgLabel(l.t,l.o),m=add(new Marker({map,position:geo.ll(l.x,l.z),clickable:!!((l.plot||l.cu)&&!CAL),zIndex:l.plot?5:4,
         icon:{url:"data:image/svg+xml;charset=UTF-8,"+encodeURIComponent(s),anchor:new google.maps.Point(w/2,h/2)}}));
-        l.plot&&!CAL&&m.addListener("click",()=>Nc(l.plot,!1))});
+        (l.plot||l.cu)&&!CAL&&m.addListener("click",()=>l.plot?Nc(l.plot,!1):H_(l.cu))});
       G.recolor();
     },
     recolor(){pe.plots.forEach(p=>{const pg=polys[p.n];if(!pg)return;const s=sel===p.n;pg.setOptions({fillColor:plotFill(p,s),strokeColor:s?"#ff7a00":"#ffffff",strokeWeight:s?3:1})})},
@@ -4334,6 +4464,7 @@ function setMap(on){
 {const _ar=ar;ar=function(){_ar();GM&&GM.select(null)}}
 {const _Uc=Uc;Uc=function(){_Uc();GM&&GM.recolor()}}
 Kt("cx").onclick=()=>ar();
+["tHouses","tSurr"].forEach(id=>Kt(id).addEventListener("change",()=>setTimeout(()=>{if(GM&&GM.kind==="3d")try{GM.draw()}catch(e){console.warn(e)}},50)));
 
 /* ---- Street View panel ---- */
 let svPano=null,svFound=!1;
@@ -4368,8 +4499,8 @@ async function openSV(){
 }
 
 /* ---- calibration helper (?calibrate) ---- */
-let calLast=null;
-function calClick(lat,lng){calLast=[lat,lng];GM&&GM.pin(lat,lng);calUI()}
+let calLast=null,calAlt=null;
+function calClick(lat,lng,alt){calLast=[lat,lng];calAlt=alt!=null&&isFinite(alt)?+alt:null;GM&&GM.pin(lat,lng);calUI()}
 function calUI(){
   const C=Kt("calib"),ks=Object.keys(corners);
   const res={};geo&&geo.res.forEach(r=>res[r.k]=r.err);
@@ -4378,7 +4509,7 @@ function calUI(){
   C.innerHTML=`<h4>Place the layout on the map</h4>
    <div class="mut">1. Find the site (type its lat, lng and press Go).<br>2. Click a boundary corner on the photo, then press its letter (letters are shown on the map once 1 corner is set: A = north-west on the main road, K = south-west, C = north-east, F = south-east).<br>3. Set 2–4 corners, then copy the settings into <b>LAYOUT_MAP</b>.</div>
    <div class="row"><input id="calGo" placeholder="lat, lng  e.g. 11.23, 77.77"><button id="calGoB" class="pri">Go</button></div>
-   <div>${calLast?`Clicked: <b>${calLast[0].toFixed(7)}, ${calLast[1].toFixed(7)}</b>`:"Click a corner on the satellite photo…"}</div>
+   <div>${calLast?`Clicked: <b>${calLast[0].toFixed(7)}, ${calLast[1].toFixed(7)}</b>${calAlt!=null?`<br><span class="mut">Ground height here: ${calAlt.toFixed(1)} m (groundAltitudeM is ${LM.groundAltitudeM})</span>`:""}`:"Click a corner on the satellite photo…"}</div>
    <div class="lets">${pe.boundary.map((_,i)=>`<button data-k="${LET[i]}" ${calLast?"":"disabled"} title="Set corner ${LET[i]} here">${LET[i]}</button>`).join("")}</div>
    ${ks.length?`<table>${ks.map(k=>`<tr><td><b>${k}</b></td><td>${corners[k][0].toFixed(6)}, ${corners[k][1].toFixed(6)}</td><td>${res[k]!=null&&ks.length>1?res[k].toFixed(1)+" m":""}</td><td><button data-del="${k}" title="Remove">×</button></td></tr>`).join("")}</table>`:""}
    ${geo&&geo.n>1?`<div class="mut">Layout faces ${geo.north.toFixed(1)}° from true north · scale check ${(geo.scale*100).toFixed(1)}%</div>`:geo?`<div class="mut">Set one more corner to fix the rotation.</div>`:""}
@@ -4401,6 +4532,12 @@ Kt("svX").onclick=closeSV;
  b.onclick=()=>{t=t==="HYBRID"?"SATELLITE":"HYBRID";LM.mapType=t;GM&&GM.setType(t);lbl()}}
 {const c=document.createElement("button");c.id="satChip";c.textContent="🛰 Satellite map";c.onclick=()=>setMap(!0);const cs=Kt("cams");cs.insertBefore(c,cs.children[1]||null)}
 (lmQS.get("view")==="map"||CAL)&&setMap(!0);
+/* preload Google Maps + the layout model in the background once the 3D view is ready,
+   so the Satellite button opens fast (loading the library is not a billed map load) */
+{const pre=()=>{if(GM||gBuilding||!hasKey()||!(geo||CAL)||navigator.connection&&navigator.connection.saveData)return;
+   loadGoogle().then(()=>google.maps.importLibrary("maps3d")).catch(()=>{});
+   setTimeout(()=>{try{modelURL()}catch(e){}},300)};
+ const wait=()=>window.__tReady?setTimeout(pre,1200):setTimeout(wait,400);wait()}
 }
 
 /*! Bundled license information:
