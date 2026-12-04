@@ -47,6 +47,7 @@ window.LAYOUT_MAP = {
   streetViewHeading: null, // compass degrees to face, or null = face the layout
   groundAltitudeM: 189.6,  // ground height at the entrance, metres above sea level (measured on Google's 3D map).
                            // If the layout looks sunk or floating, change it: ?calibrate shows the height where you click.
+  areaRadiusM: 1000,       // the map stays within this distance (metres) of the layout: no panning or zooming out further
   mapType: "SATELLITE"     // "SATELLITE" or "HYBRID" (satellite + place names)
 };
 </script>
@@ -217,6 +218,10 @@ body:not(.map-mode) #mbType{display:none}
 body.map-mode body.map-mode.no-3d #mbRot{display:none}
 #mbRot{position:relative}#mbRot.act::after{content:"Drag to rotate";position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:rgba(29,36,48,.85);color:#fff;font-size:12px;font-weight:600;padding:5px 9px;border-radius:12px;white-space:nowrap;pointer-events:none}
 #gmap.rot-mode{cursor:grab}
+/* desktop: details panel starts closed; a "Layout details" button (bottom-left) opens it, "Close" in the panel shuts it */
+#detBtn{display:none}
+@media (min-width:900px){body.side-hidden #detBtn{display:block;position:absolute;left:12px;bottom:14px;z-index:7;border:1px solid var(--line);background:#fff;border-radius:20px;padding:9px 18px;font-size:14px;font-weight:600;color:var(--acc);cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+ body #sheet .more{display:inline-block;cursor:pointer}}
 body.compact #sheet .peekrow .stats,body.compact #sheet .grab>.ta{display:none}
 body.compact #sheet .peekrow{justify-content:center}
 body.compact #sheet .more{padding:9px 22px;font-size:14px}
@@ -4100,7 +4105,7 @@ void main() {
 
 /* ==================== v4: Google satellite map + Street View ==================== */
 {
-const LM=Object.assign({apiKey:"",corners:{},approxCenter:null,streetView:null,streetViewHeading:null,groundAltitudeM:190,mapType:"SATELLITE",apiVersion:"weekly",rotationDeg:6,renderer:"3d"},window.LAYOUT_MAP||{});
+const LM=Object.assign({apiKey:"",corners:{},approxCenter:null,streetView:null,streetViewHeading:null,groundAltitudeM:190,areaRadiusM:1000,mapType:"SATELLITE",apiVersion:"weekly",rotationDeg:6,renderer:"3d"},window.LAYOUT_MAP||{});
 LM.mapType=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";
 const lmQS=new URLSearchParams(window.__lmQS0??location.search),CAL=lmQS.has("calibrate");
 const RE=6378137,DG=Math.PI/180,LET="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -4390,7 +4395,8 @@ async function build3D(el){
   if(!lib||!lib.Map3DElement)throw new Error("3D Maps not available");
   const{Map3DElement,Polygon3DElement,Polygon3DInteractiveElement,Polyline3DElement,Marker3DElement,Marker3DInteractiveElement,Model3DElement}=lib;
   const start=geo?homeLL():startLL();
-  const map=new Map3DElement({center:{...start,altitude:LM.groundAltitudeM},range:geo?HOME_R:1500,tilt:geo?HOME_T:0,heading:geo?geo.view:0,mode:LM.mapType});
+  const ar=areaBox(),map=new Map3DElement({center:{...start,altitude:LM.groundAltitudeM},range:geo?HOME_R:1500,tilt:geo?HOME_T:0,heading:geo?geo.view:0,mode:LM.mapType,
+    ...(ar?{bounds:{north:ar.north,south:ar.south,east:ar.east,west:ar.west},maxAltitude:LM.groundAltitudeM+Math.max(600,ar.r*2.2)}:{})});
   el.appendChild(map);
   map.addEventListener("gmp-error",()=>gmMsg("<h3>Google 3D map error</h3>The 3D map could not start on this device. Try another browser, or set <code>renderer: \"2d\"</code> in LAYOUT_MAP."));
   map.addEventListener("gmp-click",e=>{const p=e.position;CAL&&p&&calClick(p.lat,p.lng,p.altitude)});
@@ -4459,7 +4465,8 @@ async function build2D(el){
   const{Map:GMap,Polygon,Polyline}=await google.maps.importLibrary("maps");
   const{Marker}=await google.maps.importLibrary("marker");
   const d=document.createElement("div");d.className="g2d";el.appendChild(d);
-  const map=new GMap(d,{center:startLL(),zoom:geo?18:15,mapTypeId:LM.mapType.toLowerCase(),tilt:0,gestureHandling:"greedy",streetViewControl:!1,fullscreenControl:!1,mapTypeControl:!1,clickableIcons:!1});
+  const ar=areaBox(),map=new GMap(d,{center:startLL(),zoom:geo?18:15,mapTypeId:LM.mapType.toLowerCase(),tilt:0,gestureHandling:"greedy",streetViewControl:!1,fullscreenControl:!1,mapTypeControl:!1,clickableIcons:!1,
+    ...(ar?{restriction:{latLngBounds:{north:ar.north,south:ar.south,east:ar.east,west:ar.west},strictBounds:!1},minZoom:15}:{})});
   map.addListener("click",e=>CAL&&calClick(e.latLng.lat(),e.latLng.lng()));
   let items=[],polys={},sel=null,pin=null;
   const add=x=>{items.push(x);return x};
@@ -4495,6 +4502,9 @@ function homeLL(){return geo.ll(CEN[0]+(ENT[0]-CEN[0])*.22,CEN[1]+(ENT[1]-CEN[1]
 /* close-up camera for one plot; on phones the plot card covers the lower half, so aim past the plot to show it in the upper half */
 function plotCam(n,h){const p=pe.plots.find(q=>q.n===n);if(!p||!geo)return null;const tall=innerWidth/innerHeight<.8,r=tall?95:70,c=geo.ll(p.c[0],p.c[1]);
   if(tall){const d=r*.3;c.lat-=d*Math.cos(h*DG)/111320;c.lng-=d*Math.sin(h*DG)/(111320*Math.cos(c.lat*DG))}return{c,r,h}}
+/* the area the map is kept to: areaRadiusM around the layout centre (none while calibrating) */
+function areaBox(){const r=+LM.areaRadiusM;if(!geo||CAL||!(r>0))return null;const c=geo.ll(CEN[0],CEN[1]),dl=r/111320,dg=r/(111320*Math.cos(c.lat*DG));
+  return{north:c.lat+dl,south:c.lat-dl,east:c.lng+dg,west:c.lng-dg,r}}
 function startLL(){
   if(geo)return geo.ll(CEN[0],CEN[1]);
   const a=LM.approxCenter;if(Array.isArray(a)&&isFinite(+a[0]))return{lat:+a[0],lng:+a[1]};
@@ -4622,7 +4632,11 @@ function panoBtn(){} // the 360° tour button was removed; the map code still ca
 {const g=Kt("sheetGrab"),sx=document.createElement("div");sx.className="sumx";
  const st=g.querySelector(".stats"),ta=g.querySelector(".ta");st&&sx.appendChild(st.cloneNode(!0));ta&&sx.appendChild(ta.cloneNode(!0));
  const t1=Kt("t1");t1&&t1.insertBefore(sx,t1.firstChild);
- const _Pi=Pi;Pi=function(i){_Pi(i);Kt("moreBtn").textContent=i==="peek"?(kn()?"Details ▴":"Layout details ▴"):"Close ▾"};
+ const _Pi=Pi;Pi=function(i){_Pi(i);Kt("moreBtn").textContent=kn()?"Close ✕":i==="peek"?"Layout details ▴":"Close ▾"};
+ const mb=Kt("moreBtn"),_mc=mb.onclick;mb.onclick=e=>{if(kn()){e.stopPropagation();Hn.classList.contains("side-hidden")||Kt("infoBtn").click()}else _mc(e)};
+ const d=document.createElement("button");d.id="detBtn";d.type="button";d.textContent="Layout details ▴";
+ d.onclick=()=>Hn.classList.contains("side-hidden")&&Kt("infoBtn").click();Hn.appendChild(d);
+ kn()&&!Hn.classList.contains("side-hidden")&&Kt("infoBtn").click();
  Au();Pi(si);addEventListener("resize",()=>{Au();Pi(si)})}
 Kt("svX").onclick=closeSV;
 {let t=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";const b=Kt("mbType"),lbl=()=>b.innerHTML=(t==="HYBRID"?"Hide":"Show")+' names';lbl();
