@@ -31,10 +31,13 @@ window.LAYOUT_MAP = {
   apiKey: "AIzaSyAV3pIoNh3yTgM-46FjhkdTQuvaOr93A2c",
 
   corners: {
-    A: [11.238045, 77.829634],   // north-west corner (on the main road)
+    // A and F were fitted so the layout's frontage sits on the real Erode - Karur road
+    // (its 33 ft road centre placed on the road's centre line in the satellite photo).
+    // Your first reading for A was [11.238045, 77.829634]; replace these with surveyed GPS points if you have them.
+    A: [11.2380269, 77.8296445],   // north-west corner (on the main road)
     K: null,
     C: null,
-    F: null
+    F: [11.2385244, 77.8312950]    // south-east tip
   },
 
   rotationDeg: 62,         // used only while fewer than 2 corners are set: turns the drawing so its
@@ -203,6 +206,7 @@ body.map-mode #dock,body.map-mode #compass,body.map-mode #rotBtn,body.map-mode #
 body.map-mode #mapbar{display:flex}
 #mapbar button{pointer-events:auto;border:1px solid rgba(0,0,0,.08);background:rgba(255,255,255,.94);border-radius:18px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.25);white-space:nowrap}
 #mapbar button.pri{background:#1f6f5c;color:#fff;border-color:transparent}
+@media (max-width:520px){#mapbar{gap:5px;padding:0 6px}#mapbar button{padding:7px 10px;font-size:12.5px}#mapbar .lg{display:none}}
 body.sheet-up #mapbar,body.card-open #mapbar{opacity:0;pointer-events:none}
 body.sheet-up #mapbar *,body.card-open #mapbar *{pointer-events:none}
 #svPanel{position:absolute;left:0;right:0;bottom:0;top:calc(var(--topH) + var(--sat));z-index:16;display:none;flex-direction:column;background:#fff;box-shadow:0 -6px 30px rgba(20,30,50,.25)}
@@ -244,7 +248,7 @@ body.map-mode #calib.on{display:block}
 </head>
 <body>
 <div id="app"></div>
-<div id="loading"><div class="spin"></div><div>Loading 3D layout…</div></div>
+<div id="loading"><div class="spin"></div><div>Loading layout…</div></div>
 
 <header id="top" class="glass">
  <div class="ttl"><b>DTCP Layout</b><span>DTCP Erode Approval No. 555/2026</span></div>
@@ -284,10 +288,10 @@ body.map-mode #calib.on{display:block}
 
 <div id="gmap"><div id="gmapMsg"></div></div>
 <div id="mapbar">
- <button id="mbSV" class="pri" type="button">🚶 Street View (entrance)</button>
- <button id="mbFit" type="button">Fit layout</button>
+ <button id="mbSV" class="pri" type="button">🚶 Street View<span class="lg"> (entrance)</span></button>
+ <button id="mbFit" type="button">Fit<span class="lg"> layout</span></button>
  <button id="mbType" type="button">Show place names</button>
- <button id="mb3D" type="button">Back to 3D</button>
+ <button id="mb3D" type="button">3D model<span class="lg"> view</span></button>
 </div>
 <section id="svPanel" aria-label="Street View">
  <div class="svh"><b>Street View</b><span id="svInfo"></span><a id="svOpen" href="#" target="_blank" rel="noopener" hidden>Open in Google Maps ↗</a><button class="x" id="svX" type="button" aria-label="Close Street View">×</button></div>
@@ -4195,7 +4199,7 @@ function svgLabel(t,o={}){
 function labelList(){
   const L=[];
   pe.plots.forEach(p=>L.push({t:String(p.n),x:p.c[0],z:p.c[1],plot:p.n,o:{fs:13}}));
-  pe.roads.forEach(r=>{let best=null,bl=0;for(let i=1;i<r.pts.length;i++){const a=r.pts[i-1],b=r.pts[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l>bl){bl=l;best=[(a[0]+b[0])/2,(a[1]+b[1])/2]}}best&&L.push({t:r.name,x:best[0],z:best[1],o:{bg:"#2b3038",fg:"#ffffff",fs:11,op:.85}})});
+  pe.roads.forEach(r=>{let best=null,bl=0;for(let i=1;i<r.pts.length;i++){const a=r.pts[i-1],b=r.pts[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l>bl){bl=l;best=[(a[0]+b[0])/2,(a[1]+b[1])/2]}}best&&L.push({t:r.name,x:best[0],z:best[1],road:!0,o:{bg:"#2b3038",fg:"#ffffff",fs:11,op:.85}})});
   L.push({t:"Entrance",x:ENT[0],z:ENT[1],o:{bg:"#f5c518",fg:"#222222",fs:12}});
   if(pe.extroad){const[a,b]=pe.extroad,zz=ENT[1]+45,f=(zz-a[1])/(b[1]-a[1]);L.push({t:"Main Rd (Erode – Karur)",x:a[0]+(b[0]-a[0])*f-6,z:zz,o:{bg:"#2b3038",fg:"#ffffff",fs:11,op:.85}})}
   (pe.neighbours||[]).forEach(n=>L.push({t:n.t.replace(" (adjoining layout)",""),x:n.p[0],z:n.p[1],o:{fs:10,op:.6,fg:"#3b4656"}}));
@@ -4237,26 +4241,31 @@ function lmGLB(parts,origin){
   const groups=new Map();
   const tmpV=new L,tmpN=new L,nm=new Jt;
   for(const{mesh,matrices,colors}of parts){
-    const mat=mesh.material;if(!mat||Array.isArray(mat))continue;
+    const mm=mesh.material;if(!mm)continue;
     let g=mesh.geometry;const pos=g.attributes.position;if(!pos)continue;
     if(!g.attributes.normal){g=g.clone();g.computeVertexNormals()}
-    const nor=g.attributes.normal,uv=mat.map?g.attributes.uv:null,vc=mat.vertexColors?g.attributes.color:null;
-    const idx=g.index?g.index.array:null,nIdx=idx?idx.length:pos.count;
-    const key=mat.uuid+(colors&&colors[0]?"|ic":"");
-    let G=groups.get(key);
-    if(!G){G={mat,P:[],N:[],U:mat.map?[]:null,C:[],I:[],hasC:!1,n:0};groups.set(key,G)}
-    for(let k=0;k<matrices.length;k++){
-      const M=matrices[k],ic=colors?colors[k]:null;nm.getNormalMatrix(M);
-      const base=G.n;
-      for(let v=0;v<pos.count;v++){
-        tmpV.fromBufferAttribute(pos,v).applyMatrix4(M);G.P.push(tmpV.x-origin[0],-(tmpV.z-origin[2]),tmpV.y-origin[1]);
-        tmpN.fromBufferAttribute(nor,v).applyMatrix3(nm).normalize();G.N.push(tmpN.x||0,-tmpN.z||0,tmpN.y||0);
-        if(G.U){if(uv){const t=mat.map,u=uv.getX(v)*t.repeat.x+t.offset.x,w=uv.getY(v)*t.repeat.y+t.offset.y;G.U.push(u,t.flipY?1-w:w)}else G.U.push(0,0)}
-        let r=1,gg=1,b=1;if(vc){r=vc.getX(v);gg=vc.getY(v);b=vc.getZ(v)}if(ic){r*=ic.r;gg*=ic.g;b*=ic.b}
-        if(vc||ic)G.hasC=!0;G.C.push(r,gg,b);
+    const nor=g.attributes.normal,idx=g.index?g.index.array:null,nIdx=idx?idx.length:pos.count;
+    // one "sub" per material (a mesh may use a material array with geometry groups, e.g. the entrance arch beam)
+    const subs=Array.isArray(mm)?(g.groups.length?g.groups:[{start:0,count:nIdx,materialIndex:0}]).map(gr=>({mat:mm[gr.materialIndex],start:gr.start,count:Math.min(gr.count,nIdx-gr.start)})):[{mat:mm,start:0,count:nIdx}];
+    for(const{mat,start,count}of subs){
+      if(!mat||mat.visible===!1||count<=0)continue;
+      const uv=mat.map?g.attributes.uv:null,vc=mat.vertexColors?g.attributes.color:null;
+      const key=mat.uuid+(colors&&colors[0]?"|ic":"");
+      let G=groups.get(key);
+      if(!G){G={mat,P:[],N:[],U:mat.map?[]:null,C:[],I:[],hasC:!1,n:0};groups.set(key,G)}
+      for(let k=0;k<matrices.length;k++){
+        const M=matrices[k],ic=colors?colors[k]:null;nm.getNormalMatrix(M);
+        const base=G.n;
+        for(let v=0;v<pos.count;v++){
+          tmpV.fromBufferAttribute(pos,v).applyMatrix4(M);G.P.push(tmpV.x-origin[0],-(tmpV.z-origin[2]),tmpV.y-origin[1]);
+          tmpN.fromBufferAttribute(nor,v).applyMatrix3(nm).normalize();G.N.push(tmpN.x||0,-tmpN.z||0,tmpN.y||0);
+          if(G.U){if(uv){const t=mat.map,u=uv.getX(v)*t.repeat.x+t.offset.x,w=uv.getY(v)*t.repeat.y+t.offset.y;G.U.push(u,t.flipY?1-w:w)}else G.U.push(0,0)}
+          let r=1,gg=1,b=1;if(vc){r=vc.getX(v);gg=vc.getY(v);b=vc.getZ(v)}if(ic){r*=ic.r;gg*=ic.g;b*=ic.b}
+          if(vc||ic)G.hasC=!0;G.C.push(r,gg,b);
+        }
+        for(let q=start;q<start+count;q++)G.I.push(base+(idx?idx[q]:q));
+        G.n+=pos.count;
       }
-      for(let q=0;q<nIdx;q++)G.I.push(base+(idx?idx[q]:q));
-      G.n+=pos.count;
     }
   }
   // ---- assemble glTF JSON + binary buffer ----
@@ -4264,28 +4273,29 @@ function lmGLB(parts,origin){
   const views=[],accs=[],meshesP=[],mats=[],texs=[],imgs=[],texCache=new Map();
   const push=(typed,target)=>{const pad=(4-blen%4)%4;if(pad){bin.push(new Uint8Array(pad));blen+=pad}
     views.push(Object.assign({buffer:0,byteOffset:blen,byteLength:typed.byteLength},target?{target}:{}));bin.push(new Uint8Array(typed.buffer,typed.byteOffset,typed.byteLength));blen+=typed.byteLength;return views.length-1};
-  const acc=(arr,type,comp,target,mm)=>{const T=comp===5126?Float32Array:Uint32Array,a=new T(arr),bv=push(a,target),n={SCALAR:1,VEC2:2,VEC3:3}[type];
-    const o={bufferView:bv,componentType:comp,count:a.length/n,type};
+  const acc=(arr,type,comp,target,mm,norm)=>{const T={5126:Float32Array,5125:Uint32Array,5123:Uint16Array,5121:Uint8Array}[comp],a=arr instanceof T?arr:new T(arr),bv=push(a,target),n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[type];
+    const o={bufferView:bv,componentType:comp,count:a.length/n,type};norm&&(o.normalized=!0);
     if(mm){const mn=[1/0,1/0,1/0],mx=[-1/0,-1/0,-1/0];for(let i=0;i<a.length;i+=3)for(let j=0;j<3;j++){mn[j]=Math.min(mn[j],a[i+j]);mx[j]=Math.max(mx[j],a[i+j])}o.min=mn;o.max=mx}
     accs.push(o);return accs.length-1};
   const texIndex=t=>{if(texCache.has(t.uuid))return texCache.get(t.uuid);
     const im=t.image;if(!im||!im.width||!(im instanceof HTMLCanvasElement||im instanceof HTMLImageElement||(window.ImageBitmap&&im instanceof ImageBitmap)))return null;
     let cv=im;const mxs=1024,sc=Math.min(1,mxs/Math.max(im.width,im.height));
-    if(!(im instanceof HTMLCanvasElement)||sc<1){cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(im.width*sc));cv.height=Math.max(1,Math.round(im.height*sc));cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height)}
+    if(!t.userData.lmRaw){cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(im.width*sc));cv.height=Math.max(1,Math.round(im.height*sc));const x2=cv.getContext("2d");/* dark textures (asphalt) need more lift than light ones */let f=1.15;try{const t8=document.createElement("canvas");t8.width=t8.height=8;const c8=t8.getContext("2d");c8.drawImage(im,0,0,8,8);const d=c8.getImageData(0,0,8,8).data;let L2=0;for(let q=0;q<d.length;q+=4)L2+=(.2126*d[q]+.7152*d[q+1]+.0722*d[q+2])/255;L2/=64;L2<.32&&(f=1.75)}catch{}x2.filter=`brightness(${f})`;x2.drawImage(im,0,0,cv.width,cv.height)}
     const b64=cv.toDataURL("image/png").split(",")[1],raw=atob(b64),u8=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u8[i]=raw.charCodeAt(i);
     imgs.push({bufferView:push(u8),mimeType:"image/png"});texs.push({source:imgs.length-1,sampler:0});
     texCache.set(t.uuid,texs.length-1);return texs.length-1};
   for(const G of groups.values()){
-    if(!G.n)continue;const m=G.mat,c=m.color||{r:1,g:1,b:1},unlit=!!m.isMeshBasicMaterial,ti=m.map?texIndex(m.map):null;
-    const lf=v=>v+(1-v)*.05,pm={baseColorFactor:unlit?[0,0,0,m.opacity??1]:[lf(c.r),lf(c.g),lf(c.b),m.opacity??1],metallicFactor:0,roughnessFactor:m.roughness??1};
+    if(!G.n)continue;const m=G.mat,c=m.color||{r:1,g:1,b:1},ti=m.map?texIndex(m.map):null;
+    /* Google's 3D map lights models more darkly than the 3D view: lift colours (linear space) */
+    const lf=v=>Math.min(1,v*1.35+.04),pm={baseColorFactor:ti!=null?[1,1,1,m.opacity??1]:[lf(c.r),lf(c.g),lf(c.b),m.opacity??1],metallicFactor:0,roughnessFactor:Math.max(.6,m.roughness??1)};
     const M={pbrMetallicRoughness:pm,doubleSided:m.side===2};
-    if(unlit){M.emissiveFactor=[c.r,c.g,c.b];ti!=null&&(M.emissiveTexture={index:ti})}else if(ti!=null)pm.baseColorTexture={index:ti};
+    if(ti!=null)pm.baseColorTexture={index:ti};
     if(m.alphaTest>0){M.alphaMode="MASK";M.alphaCutoff=m.alphaTest}else if(m.transparent&&((m.opacity??1)<1||m.map))M.alphaMode="BLEND";
     mats.push(M);
     const at={POSITION:acc(G.P,"VEC3",5126,34962,!0),NORMAL:acc(G.N,"VEC3",5126,34962)};
     if(G.U)at.TEXCOORD_0=acc(G.U,"VEC2",5126,34962);
-    if(G.hasC)at.COLOR_0=acc(G.C,"VEC3",5126,34962);
-    meshesP.push({attributes:at,indices:acc(G.I,"SCALAR",5125,34963),material:mats.length-1});
+    if(G.hasC){const c8=new Uint8Array(G.n*4);for(let q=0,w=0;q<G.C.length;q+=3,w+=4){c8[w]=Math.min(255,Math.round(G.C[q]*255));c8[w+1]=Math.min(255,Math.round(G.C[q+1]*255));c8[w+2]=Math.min(255,Math.round(G.C[q+2]*255));c8[w+3]=255}at.COLOR_0=acc(c8,"VEC4",5121,34962,!1,!0)}
+    meshesP.push({attributes:at,indices:G.n<65536?acc(G.I,"SCALAR",5123,34963):acc(G.I,"SCALAR",5125,34963),material:mats.length-1});
   }
   const json={asset:{version:"2.0",generator:"DTCP layout v4"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:meshesP}],
     materials:mats,accessors:accs,bufferViews:views,buffers:[{byteLength:blen}]};
@@ -4323,6 +4333,7 @@ function modelURL(){
   // plots: current colours, always at their resting height (the 3D view lifts the selected one)
   ir.forEach(o=>parts.push({mesh:new Vt(o.geometry,new Sn({color:o.material.color.getHex(),roughness:.9})),matrices:[flatM(o,.08)]}));
   parts.push(plotEdges(pe.plots.map(p=>p.poly),.42,0xffffff,.16));
+  parts.push(plinth());parts.push(approach());parts.push(plotNumbers());parts.push(roadNames());
   Ye.visible&&Ye.traverse(o=>{if(!o.isInstancedMesh||!vis(o))return;
     const ms=[],cs=o.instanceColor?[]:null,m=new te,c=new Lt,p=new L;
     for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld);if(!ri(p.x,p.z,pe.boundary))continue;
@@ -4330,11 +4341,78 @@ function modelURL(){
     ms.length&&parts.push({mesh:o,matrices:ms,colors:cs})});
   mCache={key,url:glbURL(lmGLB(parts,MORG()))};return mCache.url;
 }
+/* earth-coloured plinth under the boundary, so the model sits on the ground (no visible gap) */
+function plinth(){edgeGeo=edgeGeo||new Be(1,1,1);const ms=[],q=new qe,up=new L(0,1,0),B=pe.boundary;
+  B.forEach((a,k)=>{const b=B[(k+1)%B.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);q.setFromAxisAngle(up,-Math.atan2(dz,dx));
+    ms.push(new te().compose(new L((a[0]+b[0])/2,-1.45,(a[1]+b[1])/2),q.clone(),new L(len+.3,3,.3)))});
+  return{mesh:new Vt(edgeGeo,new Sn({color:0x8c7a5c,roughness:1})),matrices:ms}}
+/* paved approach from the entrance out to the main road's tarmac (the plan leaves a ~3 m verge), sloping down to ground level */
+function approach(){
+  const B=pe.boundary,A=B[0],K=B[B.length-1],fx=K[0]-A[0],fz=K[1]-A[1],fl=Math.hypot(fx,fz),ux=fx/fl,uz=fz/fl;
+  let nx=-uz,nz=ux;const cx=(CEN[0]-A[0])*nx+(CEN[1]-A[1])*nz;if(cx>0){nx=-nx;nz=-nz} // n points away from the layout
+  const t=(ENT[0]-A[0])*ux+(ENT[1]-A[1])*uz,ex=A[0]+ux*t,ez=A[1]+uz*t; // entrance on the frontage line
+  const w=(pe.roads[0].w||10)/2,L2=3.6,fl2=w+1.6,y0=.06,y1=-.58;
+  const P=[ex-ux*w,y0,ez-uz*w, ex+ux*w,y0,ez+uz*w, ex+ux*fl2+nx*L2,y1,ez+uz*fl2+nz*L2, ex-ux*fl2+nx*L2,y1,ez-uz*fl2+nz*L2];
+  const g=new ue;g.setAttribute("position",new re(P,3));g.setIndex([0,1,2,0,2,3]);g.computeVertexNormals();
+  const m=new Vt(g,new Sn({color:0x3a3d42,roughness:1,side:2}));m.updateMatrixWorld(!0);return{mesh:m,matrices:[m.matrixWorld]}}
+/* plot numbers painted flat on each plot (white badges), readable from the default view direction */
+let numTex=null;
+function plotNumbers(){
+  const N=pe.plots.length,cols=8,rows=Math.ceil(N/cols),C=96;
+  if(!numTex){const cv=document.createElement("canvas");cv.width=cols*C;cv.height=rows*C;const x=cv.getContext("2d");
+    pe.plots.forEach((p,i)=>{const cx=(i%cols)*C+C/2,cy=(i/cols|0)*C+C/2;x.fillStyle="#ffffff";x.strokeStyle="rgba(29,36,48,.55)";x.lineWidth=5;
+      x.beginPath();x.arc(cx,cy,C/2-4,0,Math.PI*2);x.fill();x.stroke();x.fillStyle="#1d2430";x.font=`bold ${p.n>9?57:64}px Segoe UI, Arial, sans-serif`;
+      x.textAlign="center";x.textBaseline="middle";x.fillText(String(p.n),cx,cy+4)});
+    numTex=new ks(cv);numTex.colorSpace=ge;numTex.userData.lmRaw=!0}
+  const P=[],U=[],I=[];
+  pe.plots.forEach((p,i)=>{let mnx=1e9,mxx=-1e9,mnz=1e9,mxz=-1e9;p.poly.forEach(([x,z])=>{mnx=Math.min(mnx,x);mxx=Math.max(mxx,x);mnz=Math.min(mnz,z);mxz=Math.max(mxz,z)});
+    const h=Math.max(4,Math.min(6,Math.min(mxx-mnx,mxz-mnz)*.62))/2,[cx,cz]=p.c,y=.45,b=P.length/3;
+    // text "up" = layout +x (the default camera looks that way), text "right" = layout +z
+    P.push(cx-h,y,cz-h, cx-h,y,cz+h, cx+h,y,cz+h, cx+h,y,cz-h);
+    const u0=(i%cols)/cols,u1=u0+1/cols,v1=1-(i/cols|0)/rows,v0=v1-1/rows;
+    U.push(u0,v0, u1,v0, u1,v1, u0,v1);I.push(b,b+1,b+2,b,b+2,b+3)});
+  const g=new ue;g.setAttribute("position",new re(P,3));g.setAttribute("uv",new re(U,2));g.setIndex(I);g.computeVertexNormals();
+  const m=new Vt(g,new Sn({map:numTex,alphaTest:.5,transparent:!0,side:2}));m.updateMatrixWorld(!0);
+  return{mesh:m,matrices:[m.matrixWorld]};
+}
+/* road names painted along each road (white lettering), so no floating tags cover the plot numbers */
+let rnTex=null,rnRows=null;
+function roadNames(){
+  const names=[...new Set(pe.roads.map(r=>r.name))],RH=128;
+  if(!rnTex){const cv=document.createElement("canvas");cv.width=1024;cv.height=RH*names.length;const x=cv.getContext("2d");rnRows={};
+    x.font="bold 76px Segoe UI, Arial, sans-serif";x.textBaseline="middle";x.lineJoin="round";
+    names.forEach((n,i)=>{const t=n.toUpperCase(),w=Math.min(1000,x.measureText(t).width);x.lineWidth=12;x.strokeStyle="rgba(20,24,28,.85)";x.strokeText(t,12,i*RH+RH/2+4,1000);
+      x.fillStyle="#ffffff";x.fillText(t,12,i*RH+RH/2+4,1000);rnRows[n]={i,w:w+24}});
+    rnTex=new ks(cv);rnTex.colorSpace=ge;rnTex.userData.lmRaw=!0}
+  const P=[],U=[],I=[],rows=names.length;
+  pe.roads.forEach(r=>{let best=null,bl=0;for(let i=1;i<r.pts.length;i++){const a=r.pts[i-1],b=r.pts[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l>bl){bl=l;best=[a,b]}}if(!best)return;
+    const R=rnRows[r.name];let hq=Math.min(r.w*.42,3.6),len=hq*R.w/RH;if(len>bl*.6){len=bl*.6;hq=len*RH/R.w}if(hq<1.2)return;
+    let dx=(best[1][0]-best[0][0])/bl,dz=(best[1][1]-best[0][1])/bl;
+    // read left-to-right from the default view (camera looks along +x: screen right = +z, screen up = +x)
+    if(dz<-.2||Math.abs(dz)<=.2&&dx<0){dx=-dx;dz=-dz}
+    const ux=dz,uz=-dx,cx=(best[0][0]+best[1][0])/2,cz=(best[0][1]+best[1][1])/2,y=.2,hl=len/2,hh=hq/2,b=P.length/3;
+    const pt=(sx,sy)=>P.push(cx+dx*sx+ux*sy,y,cz+dz*sx+uz*sy);
+    pt(-hl,-hh);pt(hl,-hh);pt(hl,hh);pt(-hl,hh);
+    const u1=Math.min(1,R.w/1024),v1=1-R.i/rows,v0=v1-1/rows;
+    U.push(0,v0, u1,v0, u1,v1, 0,v1);I.push(b,b+1,b+2,b,b+2,b+3)});
+  const g=new ue;g.setAttribute("position",new re(P,3));g.setAttribute("uv",new re(U,2));g.setIndex(I);g.computeVertexNormals();
+  const m=new Vt(g,new Sn({map:rnTex,alphaTest:.4,transparent:!0,side:2}));m.updateMatrixWorld(!0);
+  return{mesh:m,matrices:[m.matrixWorld]};
+}
 /* the selected plot: a raised yellow slab, same anchor as the layout model */
 function selURL(n){
   if(selCache[n])return selCache[n];const o=ir.find(q=>q.userData.n===n),p=pe.plots.find(q=>q.n===n);if(!o||!p)return null;
   De.updateMatrixWorld(!0);
-  return selCache[n]=glbURL(lmGLB([{mesh:new Vt(o.geometry,new Sn({color:0xffd54a,roughness:.8})),matrices:[flatM(o,.3)]},plotEdges([p.poly],.64,0xff7a00,.3)],MORG()));
+  // the highlight is a separate model, so it repeats the plot's number badge on top of itself
+  const C=96,cv=document.createElement("canvas");cv.width=cv.height=C;const x=cv.getContext("2d");
+  x.fillStyle="#ffffff";x.strokeStyle="#1d2430";x.lineWidth=6;x.beginPath();x.arc(C/2,C/2,C/2-5,0,Math.PI*2);x.fill();x.stroke();
+  x.fillStyle="#1d2430";x.font=`bold ${n>9?57:64}px Segoe UI, Arial, sans-serif`;x.textAlign="center";x.textBaseline="middle";x.fillText(String(n),C/2,C/2+4);
+  const t=new ks(cv);t.colorSpace=ge;t.userData.lmRaw=!0;
+  let mnx=1e9,mxx=-1e9,mnz=1e9,mxz=-1e9;p.poly.forEach(([X,Z])=>{mnx=Math.min(mnx,X);mxx=Math.max(mxx,X);mnz=Math.min(mnz,Z);mxz=Math.max(mxz,Z)});
+  const h=Math.max(4,Math.min(6,Math.min(mxx-mnx,mxz-mnz)*.62))/2,[cx,cz]=p.c,y=.55;
+  const g=new ue;g.setAttribute("position",new re([cx-h,y,cz-h, cx-h,y,cz+h, cx+h,y,cz+h, cx+h,y,cz-h],3));g.setAttribute("uv",new re([0,0,1,0,1,1,0,1],2));g.setIndex([0,1,2,0,2,3]);g.computeVertexNormals();
+  const bm=new Vt(g,new Sn({map:t,alphaTest:.5,transparent:!0,side:2}));bm.updateMatrixWorld(!0);
+  return selCache[n]=glbURL(lmGLB([{mesh:new Vt(o.geometry,new Sn({color:0xffd54a,roughness:.8})),matrices:[flatM(o,.16)]},plotEdges([p.poly],.5,0xff7a00,.3),{mesh:bm,matrices:[bm.matrixWorld]}],MORG()));
 }
 /* common-use labels from the 3D scene, clickable on the map */
 function commonUseLabels(){const L2=[];de.traverse(o=>{if(o.isCSS2DObject&&o.element&&o.element.classList.contains("ca"))L2.push({t:o.element.textContent,x:o.position.x,z:o.position.z,cu:/Common Use B/.test(o.element.textContent)?"B":"A",o:{bg:"#1f6f5c",fg:"#ffffff",fs:11}})});return L2}
@@ -4344,8 +4422,8 @@ async function build3D(el){
   const lib=await google.maps.importLibrary("maps3d");
   if(!lib||!lib.Map3DElement)throw new Error("3D Maps not available");
   const{Map3DElement,Polygon3DElement,Polygon3DInteractiveElement,Polyline3DElement,Marker3DElement,Marker3DInteractiveElement,Model3DElement}=lib;
-  const start=startLL();
-  const map=new Map3DElement({center:{...start,altitude:LM.groundAltitudeM},range:geo?380:1500,tilt:geo?55:0,heading:geo?geo.view:0,mode:LM.mapType});
+  const start=geo?homeLL():startLL();
+  const map=new Map3DElement({center:{...start,altitude:LM.groundAltitudeM},range:geo?HOME_R:1500,tilt:geo?HOME_T:0,heading:geo?geo.view:0,mode:LM.mapType});
   el.appendChild(map);
   map.addEventListener("gmp-error",()=>gmMsg("<h3>Google 3D map error</h3>The 3D map could not start on this device. Try another browser, or set <code>renderer: \"2d\"</code> in LAYOUT_MAP."));
   map.addEventListener("gmp-click",e=>{const p=e.position;CAL&&p&&calClick(p.lat,p.lng,p.altitude)});
@@ -4371,7 +4449,7 @@ async function build3D(el){
       }
       const b=pe.boundary.concat([pe.boundary[0]]);
       add(new Polyline3DElement({path:b.map(([x,z])=>useModel?AB(x,z,.55):A(x,z,1.2)),altitudeMode:useModel?"ABSOLUTE":"RELATIVE_TO_GROUND",strokeColor:"#f5c518",strokeWidth:4,outerColor:"#3a2c00",outerWidth:.3,drawsOccludedSegments:!0}));
-      labelList().forEach(l=>{const ia=(l.plot||l.cu)&&!CAL,m=add(new(ia?Marker3DInteractiveElement:Marker3DElement)({position:useModel?AB(l.x,l.z,l.plot?6.5:l.cu?11:7.5):A(l.x,l.z,l.plot?6:l.cu?11:6.5),altitudeMode:useModel?"ABSOLUTE":"RELATIVE_TO_GROUND",extruded:!!(useModel&&l.plot),drawsWhenOccluded:!0}));
+      labelList().filter(l=>!(useModel&&(l.plot||l.road))).forEach(l=>{const ia=(l.plot||l.cu)&&!CAL,m=add(new(ia?Marker3DInteractiveElement:Marker3DElement)({position:useModel?AB(l.x,l.z,l.cu?11:l.t==="Entrance"?9:7.5):A(l.x,l.z,l.plot?6:l.cu?11:6.5),altitudeMode:useModel?"ABSOLUTE":"RELATIVE_TO_GROUND",drawsWhenOccluded:!0}));
         const tp=document.createElement("template");tp.innerHTML=svgLabel(l.t,l.o).s;m.appendChild(tp);
         ia&&m.addEventListener("gmp-click",()=>l.plot?Nc(l.plot,!1):H_(l.cu))});
       G.select(sel);
@@ -4385,7 +4463,7 @@ async function build3D(el){
       if(n!=null&&geo){const u=selURL(n);if(u){selEl=new Model3DElement({src:u,...ORI()});map.appendChild(selEl)}}
     },
     flyPlot(n){const p=pe.plots.find(q=>q.n===n);p&&geo&&cam(geo.ll(p.c[0],p.c[1]),110,50,map.heading||geo.view)},
-    home(){geo&&cam(geo.ll(CEN[0],CEN[1]),380,55,geo.view)},
+    home(){geo&&cam(homeLL(),HOME_R,HOME_T,geo.view)},
     goTo(lat,lng){cam({lat,lng},800,0,0)},
     setType(t){map.mode=t},
     pin(lat,lng){pin&&pin.remove();pin=new Marker3DElement({position:{lat,lng,altitude:2},altitudeMode:"RELATIVE_TO_GROUND"});map.appendChild(pin)}
@@ -4426,6 +4504,9 @@ async function build2D(el){
   return G;
 }
 
+/* opening 3D camera: centred a little toward the entrance so the gate and the whole layout fit above the buttons */
+const HOME_R=innerWidth/innerHeight<.8?470:320,HOME_T=45;
+function homeLL(){return geo.ll(CEN[0]+(ENT[0]-CEN[0])*.22,CEN[1]+(ENT[1]-CEN[1])*.22)}
 function startLL(){
   if(geo)return geo.ll(CEN[0],CEN[1]);
   const a=LM.approxCenter;if(Array.isArray(a)&&isFinite(+a[0]))return{lat:+a[0],lng:+a[1]};
@@ -4456,7 +4537,7 @@ function setMap(on){
   mapOn=on;Hn.classList.toggle("map-mode",on);
   const ch=Kt("satChip");ch&&ch.classList.toggle("on",on);
   if(on){or();ensureMap();Kt("calib").classList.toggle("on",CAL)}else{closeSV();xn()}
-  try{const u=new URL(location.href);on?u.searchParams.set("view","map"):u.searchParams.delete("view");history.replaceState(null,"",u.href)}catch{}
+  try{const u=new URL(location.href);on?u.searchParams.delete("view"):u.searchParams.set("view","3d");history.replaceState(null,"",u.href)}catch{}
 }
 
 /* ---- keep the map in step with the 3D view's plot card and colours ---- */
@@ -4528,10 +4609,12 @@ Kt("mb3D").onclick=()=>setMap(!1);
 Kt("mbFit").onclick=()=>GM&&GM.home();
 Kt("mbSV").onclick=()=>openSV();
 Kt("svX").onclick=closeSV;
-{let t=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";const b=Kt("mbType"),lbl=()=>b.textContent=t==="HYBRID"?"Hide place names":"Show place names";lbl();
+{let t=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";const b=Kt("mbType"),lbl=()=>b.innerHTML=(t==="HYBRID"?"Hide":"Show")+' <span class="lg">place </span>names';lbl();
  b.onclick=()=>{t=t==="HYBRID"?"SATELLITE":"HYBRID";LM.mapType=t;GM&&GM.setType(t);lbl()}}
-{const c=document.createElement("button");c.id="satChip";c.textContent="🛰 Satellite map";c.onclick=()=>setMap(!0);const cs=Kt("cams");cs.insertBefore(c,cs.children[1]||null)}
-(lmQS.get("view")==="map"||CAL)&&setMap(!0);
+{const c=document.createElement("button");c.id="satChip";c.textContent="🛰 Map view";c.onclick=()=>setMap(!0);const cs=Kt("cams");cs.insertBefore(c,cs.children[1]||null)}
+/* the satellite map is the main view; ?view=3d opens the 3D model view */
+const mapReady=hasKey()&&(geo||CAL);
+(CAL||mapReady&&lmQS.get("view")!=="3d")&&setMap(!0);
 /* preload Google Maps + the layout model in the background once the 3D view is ready,
    so the Satellite button opens fast (loading the library is not a billed map load) */
 {const pre=()=>{if(GM||gBuilding||!hasKey()||!(geo||CAL)||navigator.connection&&navigator.connection.saveData)return;
