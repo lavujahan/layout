@@ -1,0 +1,3 @@
+{
+  "_help": "Write each plot number with available, booked or sold, for example \"12\": \"sold\". Plots not listed count as available. While no plot is listed, the Status option stays hidden."
+}
