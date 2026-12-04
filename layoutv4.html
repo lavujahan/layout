@@ -215,6 +215,13 @@ body:not(.map-mode) #cams{display:none}
 body:not(.map-mode) #mbType{display:none}
 #mapbar button.act{background:#1f6f5c;color:#fff;border-color:transparent}
 body.map-mode body.map-mode.no-3d #mbRot{display:none}
+/* map rotate mode button: same look and place as the 3D view's rotate button */
+#mapRotBtn{position:absolute;right:10px;top:calc(var(--topH) + var(--sat) + 10px);width:44px;height:44px;border-radius:50%;background:#fff;border:1px solid rgba(0,0,0,.08);box-shadow:0 2px 10px rgba(0,0,0,.25);z-index:6;display:none;place-items:center;padding:0;cursor:pointer;color:#1d2430;-webkit-tap-highlight-color:transparent}
+body.map-mode #mapRotBtn{display:grid}body.map-mode.no-3d #mapRotBtn{display:none}
+#mapRotBtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#mapRotBtn.on{background:#1f6f5c;color:#fff;border-color:transparent}
+#mapRotBtn.on::after{content:"Drag to rotate";position:absolute;right:52px;top:50%;transform:translateY(-50%);background:rgba(29,36,48,.85);color:#fff;font-size:12px;font-weight:600;padding:5px 9px;border-radius:12px;white-space:nowrap;pointer-events:none}
+#gmap.rot-mode{cursor:grab}
 body.sheet-up #mapbar *,body.card-open #mapbar *{pointer-events:none}
 #svPanel{position:absolute;left:0;right:0;bottom:0;top:calc(var(--topH) + var(--sat));z-index:16;display:none;flex-direction:column;background:#fff;box-shadow:0 -6px 30px rgba(20,30,50,.25)}
 #svPanel.open{display:flex}
@@ -247,6 +254,7 @@ body.map-mode #calib.on{display:block}
  #mapbar{left:404px;right:12px;bottom:14px}
  body.side-hidden #mapbar{left:12px}
  body:not(.map-mode) #mapbar{bottom:48px}
+ #mapRotBtn{top:72px;right:12px}
   body.card-open #mapbar{opacity:1;pointer-events:none}body.card-open #mapbar button{pointer-events:auto}
  #svPanel{left:auto;right:12px;top:12px;bottom:auto;width:min(600px,calc(100vw - 424px));height:min(440px,54vh);border-radius:16px;overflow:hidden;border:1px solid var(--line)}
  body.side-hidden #svPanel{width:min(600px,calc(100vw - 24px))}
@@ -294,6 +302,7 @@ body.map-mode #calib.on{display:block}
 </div>
 
 <div id="gmap"><div id="gmapMsg"></div></div>
+<button id="mapRotBtn" type="button" aria-label="Rotate mode" aria-pressed="false" title="Rotate mode: drag to turn the map"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
 <div id="mapbar">
  <button id="mbMap" type="button">🛰 Map</button>
  <button id="mbFit" type="button">Fit</button>
@@ -4515,6 +4524,7 @@ async function ensureMap(){
 function setMap(on){
   mapOn=on;Hn.classList.toggle("map-mode",on);
   const ch=Kt("satChip");ch&&ch.classList.toggle("on",on);
+  on||mapRotMode(!1);
   if(on){or();ensureMap();Kt("calib").classList.toggle("on",CAL);const sp=camBtn("spin");sp&&sp.classList.contains("on")&&sp.click()}else{closeSV();GM&&GM.stopPano&&GM.stopPano();xn()}
   barSync();
   try{const u=new URL(location.href);on?u.searchParams.delete("view"):u.searchParams.set("view","3d");history.replaceState(null,"",u.href)}catch{}
@@ -4612,6 +4622,21 @@ Kt("svX").onclick=closeSV;
 {let t=String(LM.mapType).toUpperCase()==="HYBRID"?"HYBRID":"SATELLITE";const b=Kt("mbType"),lbl=()=>b.innerHTML=(t==="HYBRID"?"Hide":"Show")+' names';lbl();
  b.onclick=()=>{t=t==="HYBRID"?"SATELLITE":"HYBRID";LM.mapType=t;GM&&GM.setType(t);lbl()}}
 {const c=document.createElement("button");c.id="satChip";c.textContent="🛰 Map view";c.onclick=()=>setMap(!0);const cs=Kt("cams");cs.insertBefore(c,cs.children[1]||null)}
+/* map rotate mode (like the 3D view's rotate button): while on, a one-finger / mouse drag turns the map
+   (left-right = heading, up-down = tilt) instead of moving it; Google's own handlers are kept out by capturing first */
+let mapRotOn=!1,mapRotDrag=null;
+function mapRotMode(v){mapRotOn=v;const b=Kt("mapRotBtn");b.classList.toggle("on",v);b.setAttribute("aria-pressed",String(v));Kt("gmap").classList.toggle("rot-mode",v);mapRotDrag=null}
+{const b=Kt("mapRotBtn"),g=Kt("gmap"),mapEl=()=>g.querySelector("gmp-map-3d");
+ b.onclick=()=>mapRotMode(!mapRotOn);
+ const stop=e=>{e.stopPropagation();e.type.startsWith("touch")&&e.cancelable&&e.preventDefault()};
+ ["mousedown","mousemove","mouseup","touchstart","touchmove","touchend","click","dblclick","contextmenu"].forEach(t=>g.addEventListener(t,e=>{mapRotOn&&mapEl()&&stop(e)},{capture:!0,passive:!1}));
+ g.addEventListener("pointerdown",e=>{if(!mapRotOn||!mapEl())return;stop(e);if(mapRotDrag)return;
+   mapRotDrag={id:e.pointerId,x:e.clientX,y:e.clientY};GM&&GM.stopPano&&GM.stopPano();try{g.setPointerCapture(e.pointerId)}catch{}},{capture:!0});
+ g.addEventListener("pointermove",e=>{if(!mapRotOn||!mapEl())return;stop(e);const d=mapRotDrag;if(!d||e.pointerId!==d.id)return;
+   const m=mapEl(),dx=e.clientX-d.x,dy=e.clientY-d.y;d.x=e.clientX;d.y=e.clientY;
+   m.heading=(((m.heading||0)-dx*.3)%360+360)%360;m.tilt=Math.max(0,Math.min(80,(m.tilt||0)-dy*.25))},{capture:!0});
+ ["pointerup","pointercancel"].forEach(t=>g.addEventListener(t,e=>{if(!mapRotOn)return;stop(e);mapRotDrag&&e.pointerId===mapRotDrag.id&&(mapRotDrag=null)},{capture:!0}));
+}
 /* the satellite map is the main view; ?view=3d opens the 3D model view */
 const mapReady=hasKey()&&(geo||CAL);
 (CAL||mapReady&&lmQS.get("view")!=="3d")?setMap(!0):barSync();
