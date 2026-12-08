@@ -28,7 +28,6 @@ a{color:inherit}
 .top{background:#13242e;color:#eef3ee;padding:12px max(5vw,16px)}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;text-decoration:none}
-.brand svg{width:34px;height:34px;flex:none}
 .help{font-size:15px;color:#bfe3ee}
 .help a{color:#fff;font-weight:600;white-space:nowrap}
 /* hero */
@@ -142,7 +141,6 @@ td.n{text-align:right}
 
 <header class="top"><div class="wrap">
   <a class="brand" href="#form" aria-label="Go to the form">
-    <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="5" fill="#bfe3ee"/><path d="M15 1v32M1 17h32" stroke="#13242e" stroke-width="3"/><rect x="4" y="4" width="8" height="10" fill="#c50f72"/><rect x="18" y="20" width="12" height="10" fill="#7fb98a"/></svg>
     <span id="coName"></span>
   </a>
   <span class="help" id="help"></span>
@@ -160,7 +158,7 @@ td.n{text-align:right}
     </ul>
   </div>
   <figure class="demo">
-    <img class="phone" src="demo-phone.jpg" width="585" height="1280" alt="A 3D layout on a phone: Plot No. 21 is selected, showing its area, facing and road, with an Enquire on WhatsApp button">
+    <img class="phone" src="/client-intake/demo-phone.jpg" width="585" height="1280" alt="A 3D layout on a phone: Plot No. 21 is selected, showing its area, facing and road, with an Enquire on WhatsApp button">
     <figcaption>What your buyers will see. <a href="https://layout-swart-phi.vercel.app/" target="_blank" rel="noopener">Try the live demo</a></figcaption>
   </figure>
 </div></section>
@@ -215,7 +213,7 @@ const CONFIG = {
   WEBSITE: 'https://www.alphainfotech.org/',
   PHONE: '+91 99943 12900', // shown in the header and footer
   EMAIL: '',   // shown in the footer
-  TEMPLATE_URL: 'plot-details-template.xlsx',
+  TEMPLATE_URL: '/client-intake/plot-details-template.xlsx',
   MAX_FILE_MB: 35 // keep the same as MAX_FILE_MB in Code.gs
 };
 
